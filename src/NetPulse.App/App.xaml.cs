@@ -16,6 +16,8 @@ public partial class App : Application
     HistoryStore? _history;
     MonitorService? _monitor;
     TrayIcons? _tray;
+    OverlayWindow? _overlay;
+    Snapshot? _latest;
     MainWindow? _window;
     Settings _settings = new();
     string _dataDirectory = "";
@@ -74,7 +76,9 @@ public partial class App : Application
         Themes.Apply(_settings.DarkTheme);
         _monitor = new MonitorService(_settings, _history);
         _window = new MainWindow(_settings, _monitor, _history, SaveSettings, () => Elevate(), _dataDirectory);
-        _tray = new TrayIcons(ShowDashboard, TogglePause, ExitApp);
+        _tray = new TrayIcons(ShowDashboard, TogglePause, ExitApp, SetOverlay);
+        _overlay = new OverlayWindow(_settings, SaveSettings, ShowDashboard, () => SetOverlay(OverlayMode.Off));
+        _window.SettingsSaved += RefreshOverlay;
 
         _monitor.Updated += snapshot => Dispatcher.BeginInvoke(() =>
         {
@@ -82,6 +86,8 @@ public partial class App : Application
             _tray.Show(snapshot.Down, snapshot.Up, snapshot.Paused, _settings.SeparateTrayIcons,
                        _settings.ShowTraySpeed, _settings.Unit);
             _window.Apply(snapshot);
+            _latest = snapshot;
+            RefreshOverlay();
         });
         _monitor.Alerted += alert => Dispatcher.BeginInvoke(() => { if (!_exiting) _tray.Notify(alert); });
         _window.PauseRequested += TogglePause;
@@ -126,6 +132,23 @@ public partial class App : Application
         _window.Activate();
     }
 
+    void RefreshOverlay()
+    {
+        if (_exiting) return;
+        _overlay?.Refresh(_latest?.Down ?? 0, _latest?.Up ?? 0, _latest?.Paused ?? false);
+        _tray?.ShowOverlayMode(_settings.Overlay);
+    }
+
+    void SetOverlay(OverlayMode mode)
+    {
+        _overlay?.Hide(); // a hidden overlay is placed again when next shown
+        _settings.Overlay = mode;
+        // Choosing a mode from the tray also unlocks the overlay, in case click-through hid its menu.
+        _settings.OverlayClickThrough = false;
+        SaveSettings();
+        RefreshOverlay();
+    }
+
     void TogglePause()
     {
         if (_monitor != null) _monitor.Paused = !_monitor.Paused;
@@ -152,6 +175,7 @@ public partial class App : Application
     {
         if (_exiting) return;
         _exiting = true;
+        _overlay?.Close();
         _window?.CloseForExit();
         Shutdown();
     }

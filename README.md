@@ -29,9 +29,22 @@ It is not code-signed, so Windows SmartScreen will warn about it.
 - Adapter speed, ping, history and the connection list work as a normal user.
 - Click **Enable per-app monitoring** for per-application bytes. Windows only lets administrators
   read kernel network events.
+- Turn on the speed overlay in Settings or from the tray menu (Floating or On taskbar). Drag to move it.
+  It hides during full-screen apps. The taskbar version is a window placed over the taskbar, so with
+  centred or crowded taskbar icons you may need to drag it to a free spot.
 - Windows 11 may hide the tray icon under the `^` arrow. Drag it onto the taskbar to keep it visible.
   Windows does not allow apps to put a text meter directly on the taskbar, so the speed is drawn
   into the tray icon.
+
+## Extra features
+
+- **Data plan:** set a monthly limit and renewal day in Settings. Warnings come at 80% and 100%.
+  Only traffic seen while NetPulse runs is counted, so it can be lower than your provider's figure.
+- **Block an app:** select it under Applications. This adds Windows Firewall rules, so it needs
+  administrator rights and the firewall turned on. Programs inside the Windows folder cannot be blocked.
+  Some apps move to a new folder when they update, and then need blocking again.
+- **New app alert:** quiet for the first 24 hours while it learns your usual apps.
+- **Speed test:** uses speed.cloudflare.com and can use up to about 300 MB per test.
 
 ## Architecture
 
@@ -81,6 +94,8 @@ counts without installing a driver.
 6. Pause, download something, resume: the paused data is not counted.
 7. History, Export CSV, Reset, both themes, both tray modes.
 8. Install, enable Start with Windows while elevated, sign out and in, then uninstall.
-9. Leave it running for an hour and check CPU, memory and GDI objects in Task Manager.
+9. Overlay: both modes, drag, lock, opacity, full-screen video, auto-hidden taskbar, display scaling.
+10. Data plan warnings, block and unblock a browser (and uninstall while blocked), speed test and cancel.
+11. Leave it running for an hour and check CPU, memory and GDI objects in Task Manager.
 
 If something fails, the log is in the data folder under `logs`.

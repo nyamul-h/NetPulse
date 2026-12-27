@@ -27,6 +27,7 @@
         <RadioButton x:Name="NavDashboard" Style="{StaticResource Nav}" Content="Dashboard" Tag="0" Checked="Nav_Checked"/>
         <RadioButton Style="{StaticResource Nav}" Content="Applications" Tag="1" Checked="Nav_Checked"/>
         <RadioButton Style="{StaticResource Nav}" Content="History" Tag="2" Checked="Nav_Checked"/>
+        <RadioButton Style="{StaticResource Nav}" Content="Speed test" Tag="4" Checked="Nav_Checked"/>
         <RadioButton Style="{StaticResource Nav}" Content="Settings" Tag="3" Checked="Nav_Checked"/>
       </StackPanel>
     </DockPanel>
@@ -73,6 +74,7 @@
                 <TextBlock Style="{StaticResource Label}" Text="Data used today"/>
                 <TextBlock x:Name="TodayText" FontSize="20" FontWeight="SemiBold"/>
                 <TextBlock x:Name="SessionText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                <TextBlock x:Name="PlanText" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"/>
               </StackPanel>
             </Border>
           </UniformGrid>
@@ -122,6 +124,8 @@
                 <TextBlock x:Name="DetailName" FontSize="18" FontWeight="SemiBold" Text="Select an application"/>
                 <TextBox x:Name="DetailPath" IsReadOnly="True" BorderThickness="0" Padding="0" TextWrapping="Wrap" Margin="0,4,0,8"/>
                 <TextBlock x:Name="DetailStats" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <Button x:Name="BlockButton" Content="Block internet" HorizontalAlignment="Left" Margin="0,0,0,4" Visibility="Collapsed" Click="Block_Click"/>
+                <TextBlock x:Name="BlockNote" Style="{StaticResource Label}" TextWrapping="Wrap"/>
                 <TextBlock Style="{StaticResource Label}" Text="Connections"/>
               </StackPanel>
               <TextBox x:Name="DetailConnections" IsReadOnly="True" BorderThickness="0" FontFamily="Consolas" FontSize="11.5"
@@ -163,6 +167,27 @@
           </Border>
         </Grid>
 
+        <!-- Speed test -->
+        <Border x:Name="SpeedPage" Visibility="Collapsed" Style="{StaticResource CardBox}" VerticalAlignment="Top">
+          <StackPanel>
+            <TextBlock Text="Speed test" FontSize="18" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource Label}" TextWrapping="Wrap" Margin="0,4,0,16"
+                       Text="Uses Cloudflare's test server (speed.cloudflare.com), which sees your IP address. One test can use up to about 300 MB of your data."/>
+            <UniformGrid Columns="2">
+              <StackPanel>
+                <TextBlock Style="{StaticResource Label}" Text="↓ Download"/>
+                <TextBlock x:Name="TestDownText" Text="—" FontSize="30" Foreground="{DynamicResource Accent}"/>
+              </StackPanel>
+              <StackPanel>
+                <TextBlock Style="{StaticResource Label}" Text="↑ Upload"/>
+                <TextBlock x:Name="TestUpText" Text="—" FontSize="30" Foreground="{DynamicResource Accent2}"/>
+              </StackPanel>
+            </UniformGrid>
+            <Button x:Name="TestButton" Content="Start test" HorizontalAlignment="Left" Margin="0,16,0,8" Click="Test_Click"/>
+            <TextBlock x:Name="TestStatus" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+
         <!-- Settings -->
         <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
           <Border Style="{StaticResource CardBox}" MaxWidth="620" HorizontalAlignment="Left">
@@ -174,6 +199,16 @@
               <CheckBox x:Name="DarkBox" Content="Dark theme"/>
               <CheckBox x:Name="NotifyBox" Content="Show notifications"/>
               <CheckBox x:Name="ElevateBox" Content="Ask for administrator rights at start (per-app monitoring)"/>
+
+              <TextBlock Style="{StaticResource Label}" Text="Speed overlay (drag to move it)" Margin="0,12,0,4"/>
+              <ComboBox x:Name="OverlayBox">
+                <ComboBoxItem Content="Off"/>
+                <ComboBoxItem Content="Floating on screen"/>
+                <ComboBoxItem Content="On the taskbar"/>
+              </ComboBox>
+              <CheckBox x:Name="ClickThroughBox" Content="Lock overlay (mouse clicks pass through it)"/>
+              <TextBlock Style="{StaticResource Label}" Text="Overlay opacity" Margin="0,6,0,4"/>
+              <Slider x:Name="OpacitySlider" Minimum="0.3" Maximum="1" TickFrequency="0.05" IsSnapToTickEnabled="True"/>
 
               <TextBlock Style="{StaticResource Label}" Text="Refresh interval" Margin="0,12,0,4"/>
               <ComboBox x:Name="RefreshBox">
@@ -200,6 +235,19 @@
               <TextBox x:Name="AlertDailyBox"/>
               <TextBlock Style="{StaticResource Label}" Text="Speed must stay high for (seconds)" Margin="0,8,0,4"/>
               <TextBox x:Name="SustainBox"/>
+
+              <CheckBox x:Name="NewAppBox" Content="Tell me when a new app uses the internet (needs per-app monitoring)" Margin="0,14,0,0"/>
+
+              <TextBlock Text="Monthly data plan" FontWeight="SemiBold" Margin="0,18,0,0"/>
+              <TextBlock Style="{StaticResource Label}" Text="Limit in GB (0 means no plan)" Margin="0,8,0,4"/>
+              <TextBox x:Name="PlanBox"/>
+              <TextBlock Style="{StaticResource Label}" Text="Day of the month it renews (1 to 31)" Margin="0,8,0,4"/>
+              <TextBox x:Name="PlanDayBox"/>
+
+              <TextBlock Text="Blocked apps" FontWeight="SemiBold" Margin="0,18,0,6"/>
+              <ListBox x:Name="BlockedList" MinHeight="40" MaxHeight="140" Background="{DynamicResource Bg}"
+                       Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Line}"/>
+              <Button Content="Unblock selected" HorizontalAlignment="Left" Margin="0,6,0,0" Click="Unblock_Click"/>
 
               <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
                 <Button Content="Save settings" Click="Save_Click"/>

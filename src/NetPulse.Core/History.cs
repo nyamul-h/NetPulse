@@ -25,6 +25,8 @@ public sealed class HistoryStore : IDisposable
         _db.Run("CREATE TABLE IF NOT EXISTS totals(hour INTEGER PRIMARY KEY, down INTEGER NOT NULL, up INTEGER NOT NULL)");
         _db.Run("CREATE TABLE IF NOT EXISTS apps(hour INTEGER NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, " +
                 "down INTEGER NOT NULL, up INTEGER NOT NULL, PRIMARY KEY(hour, name, path))");
+        _db.Run("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+        _db.Run("CREATE TABLE IF NOT EXISTS known(path TEXT PRIMARY KEY)");
     }
 
     static long HourOf(DateTime utc) => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeSeconds() / 3600;
@@ -134,6 +136,29 @@ public sealed class HistoryStore : IDisposable
             _apps.Clear();
             _db.Run("DELETE FROM totals");
             _db.Run("DELETE FROM apps");
+            _db.Run("DELETE FROM meta");
+            _db.Run("DELETE FROM known");
+        }
+    }
+
+    public string? GetMeta(string key)
+    {
+        lock (_gate) return _db.Run("SELECT value FROM meta WHERE key=?", key).FirstOrDefault()?[0] as string;
+    }
+
+    public void SetMeta(string key, string value)
+    {
+        lock (_gate) _db.Run("INSERT OR REPLACE INTO meta VALUES(?,?)", key, value);
+    }
+
+    /// <returns>True if this path had not been recorded before.</returns>
+    public bool AddKnown(string path)
+    {
+        lock (_gate)
+        {
+            if (_db.Run("SELECT 1 FROM known WHERE path=?", path).Count > 0) return false;
+            _db.Run("INSERT INTO known VALUES(?)", path);
+            return true;
         }
     }
 

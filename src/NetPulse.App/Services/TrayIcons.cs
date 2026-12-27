@@ -16,15 +16,19 @@ public sealed class TrayIcons : IDisposable
     readonly Forms.NotifyIcon _second = new();
     readonly Forms.ToolStripMenuItem _pause;
     IntPtr _mainHandle, _secondHandle;
+    readonly Forms.ToolStripMenuItem _overlay = new("Overlay");
     string _lastMain = "", _lastSecond = "";
     static readonly Color DownColor = Color.FromArgb(56, 213, 255), UpColor = Color.FromArgb(120, 160, 255);
 
-    public TrayIcons(Action open, Action togglePause, Action exit)
+    public TrayIcons(Action open, Action togglePause, Action exit, Action<OverlayMode> setOverlay)
     {
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Open dashboard", null, (_, _) => open());
         _pause = new Forms.ToolStripMenuItem("Pause monitoring", null, (_, _) => togglePause());
         menu.Items.Add(_pause);
+        foreach (var (label, mode) in new[] { ("Off", OverlayMode.Off), ("Floating", OverlayMode.Floating), ("On taskbar", OverlayMode.Taskbar) })
+            _overlay.DropDownItems.Add(new Forms.ToolStripMenuItem(label, null, (_, _) => setOverlay(mode)) { Tag = mode });
+        menu.Items.Add(_overlay);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Exit", null, (_, _) => exit());
         foreach (var icon in new[] { _main, _second })
@@ -59,6 +63,11 @@ public sealed class TrayIcons : IDisposable
             Replace(_second, ref _secondHandle, Draw(b, UpColor, "↑", UpColor));
         }
         else if (!separate) _lastSecond = "\0";
+    }
+
+    public void ShowOverlayMode(OverlayMode mode)
+    {
+        foreach (Forms.ToolStripMenuItem item in _overlay.DropDownItems) item.Checked = (OverlayMode)item.Tag! == mode;
     }
 
     static void Replace(Forms.NotifyIcon target, ref IntPtr handle, IntPtr next)

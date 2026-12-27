@@ -49,6 +49,8 @@ FunctionEnd
 Section "Uninstall"
   nsExec::Exec 'taskkill /IM NetPulse.exe /F'
   nsExec::Exec 'schtasks /Delete /TN NetPulse /F'
+  ; Programs blocked from inside NetPulse must not stay blocked after it is gone.
+  nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "Remove-NetFirewallRule -DisplayName \"NetPulse block *\""'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "NetPulse"
   SetShellVarContext all
   Delete "$SMPROGRAMS\NetPulse.lnk"

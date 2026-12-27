@@ -3,8 +3,22 @@ using System.Text.Json.Serialization;
 
 namespace NetPulse.Core;
 
+public enum OverlayMode { Off, Floating, Taskbar }
+
 public sealed class Settings
 {
+    public OverlayMode Overlay { get; set; } = OverlayMode.Off;
+    public bool OverlayClickThrough { get; set; }
+    public double OverlayOpacity { get; set; } = 0.95;
+    public double? OverlayLeft { get; set; }
+    public double? OverlayTop { get; set; }
+    /// <summary>Pixels between the taskbar overlay and the notification area.</summary>
+    public int OverlayTaskbarGap { get; set; } = 8;
+    /// <summary>Monthly data allowance in GB. 0 means no plan.</summary>
+    public double PlanLimitGB { get; set; }
+    public int PlanRenewDay { get; set; } = 1;
+    public bool NewAppAlerts { get; set; } = true;
+    public List<string> BlockedApps { get; set; } = new();
     public bool StartWithWindows { get; set; }
     public bool ShowTraySpeed { get; set; } = true;
     public bool SeparateTrayIcons { get; set; }
@@ -38,7 +52,12 @@ public sealed class Settings
         AlertUploadMBps = Limit(AlertUploadMBps);
         AlertAppMBps = Limit(AlertAppMBps);
         AlertDailyGB = Limit(AlertDailyGB);
+        PlanLimitGB = Limit(PlanLimitGB);
+        PlanRenewDay = Math.Clamp(PlanRenewDay, 1, 31);
+        BlockedApps ??= new();
         AdapterId ??= "";
+        OverlayOpacity = double.IsFinite(OverlayOpacity) ? Math.Clamp(OverlayOpacity, 0.3, 1) : 0.95;
+        OverlayTaskbarGap = Math.Max(0, OverlayTaskbarGap);
         if (string.IsNullOrWhiteSpace(PingHost)) PingHost = "1.1.1.1";
     }
 

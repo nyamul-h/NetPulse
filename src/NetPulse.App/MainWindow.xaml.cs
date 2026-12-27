@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Animation;
@@ -31,6 +32,7 @@ public partial class MainWindow : Window
 
     public event Action? PauseRequested;
     public event Action? ExitRequested;
+    public event Action? SettingsSaved;
 
     record HistoryRow(string Name, string Down, string Up);
 
@@ -95,6 +97,7 @@ public partial class MainWindow : Window
         TotalText.Text = Format.Speed(s.Down + s.Up, unit);
         PingText.Text = (s.PingMs is long ms ? $"Ping {ms} ms" : "Ping: no reply") +
                         (s.Connected ? " · Connected" : " · Disconnected");
+        PlanText.Text = s.PlanText;
         TodayText.Text = Format.Bytes(s.TodayDown + s.TodayUp);
         SessionText.Text = $"↓ {Format.Bytes(s.TodayDown)}  ↑ {Format.Bytes(s.TodayUp)}\n" +
                            $"Session: {Format.Bytes(s.SessionDown + s.SessionUp)}";
@@ -156,7 +159,8 @@ public partial class MainWindow : Window
         if (AppsGrid.SelectedItem is not AppRow row)
         {
             DetailName.Text = "Select an application";
-            DetailPath.Text = DetailStats.Text = DetailConnections.Text = "";
+            DetailPath.Text = DetailStats.Text = DetailConnections.Text = BlockNote.Text = "";
+            BlockButton.Visibility = Visibility.Collapsed;
             return;
         }
         var p = row.Usage;
@@ -167,6 +171,14 @@ public partial class MainWindow : Window
                            (_last.PerAppActive
                                ? $"Downloaded {Format.Bytes(p.DownTotal)}    Uploaded {Format.Bytes(p.UpTotal)}\n(since NetPulse started)"
                                : "Byte counts need per-app monitoring.");
+
+        bool blocked = IsBlocked(p.Path);
+        var refusal = Firewall.Refusal(p.Path);
+        BlockButton.Visibility = Visibility.Visible;
+        BlockButton.Content = blocked ? "Unblock internet" : "Block internet";
+        BlockButton.IsEnabled = MonitorService.IsElevated && (blocked || refusal == null);
+        BlockNote.Text = !MonitorService.IsElevated ? "Blocking needs administrator rights."
+            : blocked ? "Blocked by Windows Firewall." : refusal ?? "";
 
         var text = new StringBuilder();
         foreach (var c in _last.Connections.Where(c => c.Pid == p.Pid).OrderBy(c => c.Protocol).ThenBy(c => c.State))
@@ -184,7 +196,7 @@ public partial class MainWindow : Window
 
     void Nav_Checked(object sender, RoutedEventArgs e)
     {
-        var pages = new FrameworkElement[] { DashboardPage, AppsPage, HistoryPage, SettingsPage };
+        var pages = new FrameworkElement[] { DashboardPage, AppsPage, HistoryPage, SettingsPage, SpeedPage };
         int index = int.Parse((string)((FrameworkElement)sender).Tag, CultureInfo.InvariantCulture);
         for (int i = 0; i < pages.Length; i++)
             pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
@@ -209,6 +221,97 @@ public partial class MainWindow : Window
     void Pause_Click(object sender, RoutedEventArgs e) => PauseRequested?.Invoke();
     void Exit_Click(object sender, RoutedEventArgs e) => ExitRequested?.Invoke();
     void Elevate_Click(object sender, RoutedEventArgs e) => _elevate();
+
+    // Blocking
+
+    bool IsBlocked(string path) => _settings.BlockedApps.Contains(path, StringComparer.OrdinalIgnoreCase);
+
+    void Block_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppsGrid.SelectedItem is not AppRow row) return;
+        var path = row.Usage.Path;
+        if (IsBlocked(path)) Unblock(path);
+        else
+        {
+            if (MessageBox.Show(this, $"Block all internet access for this program?\n\n{path}\n\n" +
+                    "It stays blocked, even after a restart, until you unblock it.", "NetPulse",
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            if (!Firewall.Block(path))
+            {
+                MessageBox.Show(this, "Windows Firewall did not accept the rule.", "NetPulse");
+                return;
+            }
+            _settings.BlockedApps.Add(path);
+            _save();
+        }
+        UpdateDetails();
+    }
+
+    void Unblock(string path)
+    {
+        if (!MonitorService.IsElevated)
+        {
+            MessageBox.Show(this, "Unblocking needs administrator rights. Use 'Enable per-app monitoring' first.", "NetPulse");
+            return;
+        }
+        // If the rule was already removed in Windows, just drop it from the list.
+        if (!Firewall.Unblock(path) && Firewall.IsBlocked(path))
+        {
+            MessageBox.Show(this, "Windows Firewall could not remove the rule.", "NetPulse");
+            return;
+        }
+        _settings.BlockedApps.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+        _save();
+    }
+
+    void Unblock_Click(object sender, RoutedEventArgs e)
+    {
+        if (BlockedList.SelectedItem is not string path) return;
+        Unblock(path);
+        BlockedList.ItemsSource = _settings.BlockedApps.ToList();
+    }
+
+    // Speed test
+
+    CancellationTokenSource? _test;
+
+    async void Test_Click(object sender, RoutedEventArgs e)
+    {
+        if (_test != null)
+        {
+            _test.Cancel();
+            return;
+        }
+        using var cancel = _test = new CancellationTokenSource();
+        TestButton.Content = "Cancel";
+        TestDownText.Text = TestUpText.Text = "—";
+        TestStatus.Text = "Testing…";
+        // Progress<T> brings updates back to the UI thread. Late ones are ignored after the test ends.
+        var progress = new Progress<SpeedProgress>(p =>
+        {
+            if (_test != cancel) return;
+            (p.Uploading ? TestUpText : TestDownText).Text = Format.Speed(p.BytesPerSecond, SpeedUnit.Bits);
+        });
+        try
+        {
+            var result = await new SpeedTest().Run(progress, cancel.Token);
+            _test = null;
+            TestDownText.Text = Format.Speed(result.DownBytesPerSecond, SpeedUnit.Bits);
+            TestUpText.Text = Format.Speed(result.UpBytesPerSecond, SpeedUnit.Bits);
+            TestStatus.Text = $"Done. About {Format.Bytes(result.BytesUsed)} of data used.";
+        }
+        catch (OperationCanceledException) { TestStatus.Text = "Cancelled."; }
+        catch (System.Net.Http.HttpRequestException ex)
+        {
+            Log.Error("Speed test failed", ex);
+            TestStatus.Text = ex.Message;
+        }
+        finally
+        {
+            _test = null;
+            TestButton.Content = "Start test";
+        }
+    }
 
     // History
 
@@ -275,6 +378,9 @@ public partial class MainWindow : Window
         DarkBox.IsChecked = s.DarkTheme;
         NotifyBox.IsChecked = s.Notifications;
         ElevateBox.IsChecked = s.AskElevationAtStart;
+        OverlayBox.SelectedIndex = (int)s.Overlay;
+        ClickThroughBox.IsChecked = s.OverlayClickThrough;
+        OpacitySlider.Value = s.OverlayOpacity;
         RefreshBox.SelectedItem = RefreshBox.Items.Cast<ComboBoxItem>()
             .FirstOrDefault(i => (string)i.Tag == s.RefreshMilliseconds.ToString(CultureInfo.InvariantCulture))
             ?? RefreshBox.Items[1];
@@ -293,6 +399,10 @@ public partial class MainWindow : Window
         AlertAppBox.Text = s.AlertAppMBps.ToString(CultureInfo.CurrentCulture);
         AlertDailyBox.Text = s.AlertDailyGB.ToString(CultureInfo.CurrentCulture);
         SustainBox.Text = s.AlertSustainSeconds.ToString(CultureInfo.CurrentCulture);
+        NewAppBox.IsChecked = s.NewAppAlerts;
+        PlanBox.Text = s.PlanLimitGB.ToString(CultureInfo.CurrentCulture);
+        PlanDayBox.Text = s.PlanRenewDay.ToString(CultureInfo.CurrentCulture);
+        BlockedList.ItemsSource = s.BlockedApps.ToList();
         SettingsResult.Text = "";
         PermissionText.Text = MonitorService.IsElevated
             ? "Monitoring permission: administrator. Per-app monitoring is available."
@@ -301,13 +411,13 @@ public partial class MainWindow : Window
 
     void Save_Click(object sender, RoutedEventArgs e)
     {
-        var boxes = new[] { AlertDownBox, AlertUpBox, AlertAppBox, AlertDailyBox, SustainBox };
+        var boxes = new[] { AlertDownBox, AlertUpBox, AlertAppBox, AlertDailyBox, SustainBox, PlanBox, PlanDayBox };
         var values = new double[boxes.Length];
         for (int i = 0; i < boxes.Length; i++)
             if (!double.TryParse(boxes[i].Text, NumberStyles.Float, CultureInfo.CurrentCulture, out values[i])
                 || !double.IsFinite(values[i]) || values[i] < 0)
             {
-                SettingsResult.Text = "Alert values must be numbers, 0 or higher.";
+                SettingsResult.Text = "Alert and plan values must be numbers, 0 or higher.";
                 boxes[i].Focus();
                 return;
             }
@@ -321,6 +431,9 @@ public partial class MainWindow : Window
         s.DarkTheme = DarkBox.IsChecked == true;
         s.Notifications = NotifyBox.IsChecked == true;
         s.AskElevationAtStart = ElevateBox.IsChecked == true;
+        s.Overlay = (OverlayMode)Math.Max(0, OverlayBox.SelectedIndex);
+        s.OverlayClickThrough = ClickThroughBox.IsChecked == true;
+        s.OverlayOpacity = OpacitySlider.Value;
         s.RefreshMilliseconds = int.Parse((string)((ComboBoxItem)RefreshBox.SelectedItem).Tag, CultureInfo.InvariantCulture);
         s.Unit = (SpeedUnit)UnitBox.SelectedItem;
         s.AdapterId = AdapterBox.SelectedValue as string ?? "";
@@ -330,6 +443,9 @@ public partial class MainWindow : Window
         s.AlertAppMBps = values[2];
         s.AlertDailyGB = values[3];
         s.AlertSustainSeconds = (int)Math.Min(values[4], 3600);
+        s.PlanLimitGB = values[5];
+        s.PlanRenewDay = (int)Math.Clamp(values[6], 1, 31);
+        s.NewAppAlerts = NewAppBox.IsChecked == true;
 
         string message = "Saved.";
         if (startupChanged)
@@ -346,6 +462,7 @@ public partial class MainWindow : Window
         Themes.Apply(s.DarkTheme);
         LiveGraph.InvalidateVisual();
         SettingsResult.Text = message;
+        SettingsSaved?.Invoke();
     }
 
     void Reset_Click(object sender, RoutedEventArgs e)

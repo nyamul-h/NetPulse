@@ -21,7 +21,7 @@ public sealed record Snapshot(
     IReadOnlyList<AdapterInfo> Adapters,
     IReadOnlyList<ProcessUsage> Processes,
     IReadOnlyList<Connection> Connections,
-    bool PerAppActive, string PerAppStatus, bool Paused);
+    bool PerAppActive, string PerAppStatus, bool Paused, string PlanText);
 
 /// <summary>Samples everything on a timer thread and raises Updated. The UI never does this work itself.</summary>
 public sealed class MonitorService : IDisposable
@@ -32,6 +32,7 @@ public sealed class MonitorService : IDisposable
     readonly CounterTracker _counters = new();
     readonly AlertEvaluator _alerts = new();
     readonly object _gate = new();
+    readonly NewAppDetector _newApps;
     readonly Timer _timer;
     EtwNetworkTrace? _trace;
     HashSet<IPAddress> _localAddresses = new();
@@ -76,6 +77,7 @@ public sealed class MonitorService : IDisposable
     {
         _settings = settings;
         _history = history;
+        _newApps = new NewAppDetector(history);
         _timer = new Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
@@ -194,7 +196,14 @@ public sealed class MonitorService : IDisposable
             _sessionDown += down;
             _sessionUp += up;
             _history.AddTotal(now, down, up);
-            foreach (var p in processes) _history.AddApp(now, p.Name, p.Path, p.DownDelta, p.UpDelta);
+            foreach (var p in processes)
+            {
+                _history.AddApp(now, p.Name, p.Path, p.DownDelta, p.UpDelta);
+                if (p.DownDelta + p.UpDelta == 0 ||
+                    string.Equals(p.Path, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) continue;
+                var found = _newApps.Observe(p.Name, p.Path, now);
+                if (found != null && _settings.NewAppAlerts) alerts.Add(found);
+            }
         }
 
         if ((now - _lastFlush).TotalSeconds >= 60)
@@ -211,12 +220,27 @@ public sealed class MonitorService : IDisposable
         if (!_paused)
             alerts.AddRange(_alerts.Evaluate(_settings, downRate, upRate, processes, today.Down + today.Up, now));
 
+        var planText = "";
+        if (_settings.PlanLimitGB > 0)
+        {
+            var (start, next) = Plan.Period(DateTime.Now, _settings.PlanRenewDay);
+            var used = _history.TotalSince(start.ToUniversalTime());
+            long bytes = used.Down + used.Up;
+            double left = _settings.PlanLimitGB * 1073741824 - bytes;
+            planText = (left >= 0 ? $"Plan: {Format.Bytes(left)} left of {_settings.PlanLimitGB:0.##} GB"
+                                  : $"Plan: {Format.Bytes(-left)} over {_settings.PlanLimitGB:0.##} GB") +
+                       $", renews {next:d MMM}";
+            // Only mark a warning as given when it can actually be shown.
+            if (_settings.Notifications && Plan.Check(_history, start, bytes, _settings.PlanLimitGB) is { } warning)
+                alerts.Add(warning);
+        }
+
         var status = _trace?.Failure ?? _perAppStatus;
         if (_lostEvents > 0) status += " Windows dropped some trace data, so per-app figures may be low.";
 
         return new Snapshot(downRate, upRate, _sessionDown, _sessionUp, today.Down, today.Up, _ping,
             adapters.Any(a => a.Counted), adapters, processes, connections,
-            _trace != null && _trace.Failure == null, status, _paused);
+            _trace != null && _trace.Failure == null, status, _paused, planText);
     }
 
     async void StartPing()
@@ -240,6 +264,7 @@ public sealed class MonitorService : IDisposable
         lock (_gate)
         {
             _history.Clear();
+            _newApps.Forget();
             _accountant.Reset();
             _counters.Forget();
             _sessionDown = _sessionUp = 0;

@@ -100,6 +100,40 @@ using (var h = new HistoryStore(db))
 }
 File.Delete(db);
 
+// Data plan
+Check(Plan.Period(new DateTime(2026, 12, 27), 1) == (new DateTime(2026, 12, 1), new DateTime(2027, 1, 1)), "period, day 1");
+Check(Plan.Period(new DateTime(2027, 1, 4), 15) == (new DateTime(2026, 12, 15), new DateTime(2027, 1, 15)), "period crosses year");
+Check(Plan.Period(new DateTime(2027, 2, 28), 31) == (new DateTime(2027, 2, 28), new DateTime(2027, 3, 31)), "short month");
+Check(Plan.Threshold(0, 0) == 0 && Plan.Threshold(8L << 30, 10) == 80 && Plan.Threshold(10L << 30, 10) == 100, "thresholds");
+var planDb = Path.Combine(Path.GetTempPath(), $"netpulse-{Guid.NewGuid():N}.db");
+var day = new DateTime(2026, 12, 1);
+using (var h = new HistoryStore(planDb))
+{
+    Check(Plan.Check(h, day, 9L << 30, 10) != null && Plan.Check(h, day, 9L << 30, 10) == null, "80% warns once");
+    var detector = new NewAppDetector(h);
+    Check(detector.Observe("a", @"C:\a.exe", monday) == null, "learning period is quiet");
+    Check(detector.Observe("b", @"C:\b.exe", monday.AddHours(25)) != null, "new app reported");
+}
+using (var h = new HistoryStore(planDb))
+{
+    Check(Plan.Check(h, day, 9L << 30, 10) == null && Plan.Check(h, day, 11L << 30, 10) != null, "warning remembered, 100% follows");
+    var detector = new NewAppDetector(h);
+    Check(detector.Observe("b", @"c:\B.EXE", monday.AddHours(26)) == null, "known app remembered, any case");
+}
+File.Delete(planDb);
+
+// Speed test against a stand-in server
+var quick = new SpeedTest(new FakeServer()) { Duration = TimeSpan.FromMilliseconds(600), Warmup = TimeSpan.FromMilliseconds(100) };
+var speed = await quick.Run(null, CancellationToken.None);
+Check(speed is { DownBytesPerSecond: > 0, UpBytesPerSecond: > 0, BytesUsed: > 0 }, "speed test measures both ways");
+try { await new SpeedTest(new FakeServer(fail: true)).Run(null, CancellationToken.None); Check(false, "server error"); }
+catch (HttpRequestException) { Check(true, "server error"); }
+using (var stopped = new CancellationTokenSource(100))
+{
+    try { await new SpeedTest(new FakeServer()).Run(null, stopped.Token); Check(false, "cancel"); }
+    catch (OperationCanceledException) { Check(true, "cancel"); }
+}
+
 // Alerts
 var alerts = new AlertEvaluator();
 var cfg = new Settings { AlertDownloadMBps = 1, AlertDailyGB = 1, AlertSustainSeconds = 5 };
@@ -115,9 +149,23 @@ Check(alerts.Evaluate(cfg, 0, 0, apps, 2L << 30, t.AddMinutes(30)).Count == 0, "
 var file = Path.GetTempFileName();
 new Settings { RefreshMilliseconds = 1, Unit = SpeedUnit.MB }.Save(file);
 Check(Settings.Load(file) is { RefreshMilliseconds: 500, Unit: SpeedUnit.MB }, "save, clamp, load");
+new Settings { Overlay = OverlayMode.Taskbar, OverlayOpacity = 0, OverlayTaskbarGap = -5 }.Save(file);
+Check(Settings.Load(file) is { Overlay: OverlayMode.Taskbar, OverlayOpacity: 0.3, OverlayTaskbarGap: 0, OverlayLeft: null }, "overlay settings");
 File.WriteAllText(file, "{broken");
 Check(Settings.Load(file).RefreshMilliseconds == 1000, "corrupt settings give defaults");
 File.Delete(file);
 
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+sealed class FakeServer : HttpMessageHandler
+{
+    readonly bool _fail;
+    public FakeServer(bool fail = false) => _fail = fail;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        await Task.Delay(20, token);
+        return new HttpResponseMessage(_fail ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK)
+        { Content = new ByteArrayContent(new byte[100_000]) };
+    }
+}
