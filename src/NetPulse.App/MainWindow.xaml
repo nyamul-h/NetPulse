@@ -1,0 +1,217 @@
+<Window x:Class="NetPulse.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:NetPulse.App"
+        Title="NetPulse" Width="1180" Height="760" MinWidth="960" MinHeight="620"
+        WindowStartupLocation="CenterScreen" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" UseLayoutRounding="True">
+  <Window.Resources>
+    <DataTemplate x:Key="AppName">
+      <StackPanel Orientation="Horizontal">
+        <Image Source="{Binding Icon}" Width="20" Height="20" Margin="0,0,8,0"/>
+        <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+      </StackPanel>
+    </DataTemplate>
+  </Window.Resources>
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="180"/>
+      <ColumnDefinition/>
+    </Grid.ColumnDefinitions>
+
+    <DockPanel Margin="10">
+      <TextBlock DockPanel.Dock="Top" Text="NetPulse" FontSize="20" FontWeight="SemiBold" Margin="14,8,0,18"/>
+      <Button x:Name="PauseButton" DockPanel.Dock="Bottom" Content="Pause monitoring" Click="Pause_Click"/>
+      <Button DockPanel.Dock="Bottom" Content="Exit" Margin="0,0,0,8" Click="Exit_Click"/>
+      <StackPanel>
+        <RadioButton x:Name="NavDashboard" Style="{StaticResource Nav}" Content="Dashboard" Tag="0" Checked="Nav_Checked"/>
+        <RadioButton Style="{StaticResource Nav}" Content="Applications" Tag="1" Checked="Nav_Checked"/>
+        <RadioButton Style="{StaticResource Nav}" Content="History" Tag="2" Checked="Nav_Checked"/>
+        <RadioButton Style="{StaticResource Nav}" Content="Settings" Tag="3" Checked="Nav_Checked"/>
+      </StackPanel>
+    </DockPanel>
+
+    <DockPanel Grid.Column="1" Margin="0,8,8,8">
+      <Border x:Name="Banner" DockPanel.Dock="Top" Style="{StaticResource CardBox}" Padding="12,8">
+        <DockPanel>
+          <Button x:Name="ElevateButton" DockPanel.Dock="Right" Content="Enable per-app monitoring" Click="Elevate_Click"/>
+          <TextBlock x:Name="StatusText" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
+        </DockPanel>
+      </Border>
+
+      <Grid x:Name="Pages">
+        <!-- Dashboard -->
+        <Grid x:Name="DashboardPage">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <UniformGrid Columns="4">
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource Label}" Text="↓ Download"/>
+                <TextBlock x:Name="DownText" FontSize="30" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource Label}" Text="↑ Upload"/>
+                <TextBlock x:Name="UpText" FontSize="30" FontWeight="SemiBold" Foreground="{DynamicResource Accent2}"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource Label}" Text="Total traffic now"/>
+                <TextBlock x:Name="TotalText" FontSize="20" FontWeight="SemiBold"/>
+                <TextBlock x:Name="PingText" Foreground="{DynamicResource Muted}"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource CardBox}">
+              <StackPanel>
+                <TextBlock Style="{StaticResource Label}" Text="Data used today"/>
+                <TextBlock x:Name="TodayText" FontSize="20" FontWeight="SemiBold"/>
+                <TextBlock x:Name="SessionText" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
+          </UniformGrid>
+          <Border Grid.Row="1" Style="{StaticResource CardBox}">
+            <local:Graph x:Name="LiveGraph"/>
+          </Border>
+          <Border Grid.Row="2" Style="{StaticResource CardBox}" Padding="16,10">
+            <DockPanel>
+              <TextBlock x:Name="ConnectionsText" DockPanel.Dock="Right" Margin="16,0,0,0"/>
+              <TextBlock x:Name="AdapterText" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+            </DockPanel>
+          </Border>
+          <Border Grid.Row="3" Style="{StaticResource CardBox}" Padding="6">
+            <DataGrid x:Name="TopGrid" MouseDoubleClick="TopGrid_DoubleClick">
+              <DataGrid.Columns>
+                <DataGridTemplateColumn Header="Top applications" Width="*" CellTemplate="{StaticResource AppName}"/>
+                <DataGridTextColumn Header="Download" Width="120" Binding="{Binding Down, Mode=OneWay}"/>
+                <DataGridTextColumn Header="Upload" Width="120" Binding="{Binding Up, Mode=OneWay}"/>
+                <DataGridTextColumn Header="Total" Width="100" Binding="{Binding Total, Mode=OneWay}"/>
+              </DataGrid.Columns>
+            </DataGrid>
+          </Border>
+        </Grid>
+
+        <!-- Applications -->
+        <Grid x:Name="AppsPage" Visibility="Collapsed">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="340"/>
+          </Grid.ColumnDefinitions>
+          <Border Style="{StaticResource CardBox}" Padding="6">
+            <DataGrid x:Name="AppsGrid" SelectionChanged="AppsGrid_SelectionChanged">
+              <DataGrid.Columns>
+                <DataGridTemplateColumn Header="Application" Width="*" MinWidth="140" CellTemplate="{StaticResource AppName}"/>
+                <DataGridTextColumn Header="PID" Width="55" Binding="{Binding Pid, Mode=OneWay}"/>
+                <DataGridTextColumn Header="Download" Width="90" Binding="{Binding Down, Mode=OneWay}"/>
+                <DataGridTextColumn Header="Upload" Width="90" Binding="{Binding Up, Mode=OneWay}"/>
+                <DataGridTextColumn Header="Total" Width="75" Binding="{Binding Total, Mode=OneWay}"/>
+                <DataGridTextColumn Header="Conn." Width="50" Binding="{Binding Connections, Mode=OneWay}"/>
+                <DataGridTextColumn Header="Activity" Width="115" Binding="{Binding Activity, Mode=OneWay}"/>
+              </DataGrid.Columns>
+            </DataGrid>
+          </Border>
+          <Border Grid.Column="1" Style="{StaticResource CardBox}">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Top">
+                <TextBlock x:Name="DetailName" FontSize="18" FontWeight="SemiBold" Text="Select an application"/>
+                <TextBox x:Name="DetailPath" IsReadOnly="True" BorderThickness="0" Padding="0" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                <TextBlock x:Name="DetailStats" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                <TextBlock Style="{StaticResource Label}" Text="Connections"/>
+              </StackPanel>
+              <TextBox x:Name="DetailConnections" IsReadOnly="True" BorderThickness="0" FontFamily="Consolas" FontSize="11.5"
+                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Background="Transparent"/>
+            </DockPanel>
+          </Border>
+        </Grid>
+
+        <!-- History -->
+        <Grid x:Name="HistoryPage" Visibility="Collapsed">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <DockPanel Margin="6">
+            <Button DockPanel.Dock="Right" Content="Export CSV" Click="Export_Click"/>
+            <Button DockPanel.Dock="Right" Content="Refresh" Margin="0,0,8,0" Click="Refresh_Click"/>
+            <ComboBox x:Name="PeriodBox" Width="220" HorizontalAlignment="Left" SelectionChanged="Period_Changed">
+              <ComboBoxItem Content="Hourly (last 24 hours)"/>
+              <ComboBoxItem Content="Daily (last 30 days)"/>
+              <ComboBoxItem Content="Weekly (last 12 weeks)"/>
+            </ComboBox>
+          </DockPanel>
+          <Border Grid.Row="1" Style="{StaticResource CardBox}">
+            <DockPanel>
+              <TextBlock x:Name="HistoryTotal" DockPanel.Dock="Top" Margin="0,0,0,8"/>
+              <local:Graph x:Name="HistoryGraph" Bars="True" IsRate="False"/>
+            </DockPanel>
+          </Border>
+          <Border Grid.Row="2" Style="{StaticResource CardBox}" Padding="6">
+            <DataGrid x:Name="HistoryApps">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Application (measured while per-app monitoring was on)" Width="*" Binding="{Binding Name, Mode=OneWay}"/>
+                <DataGridTextColumn Header="Downloaded" Width="140" Binding="{Binding Down, Mode=OneWay}"/>
+                <DataGridTextColumn Header="Uploaded" Width="140" Binding="{Binding Up, Mode=OneWay}"/>
+              </DataGrid.Columns>
+            </DataGrid>
+          </Border>
+        </Grid>
+
+        <!-- Settings -->
+        <ScrollViewer x:Name="SettingsPage" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+          <Border Style="{StaticResource CardBox}" MaxWidth="620" HorizontalAlignment="Left">
+            <StackPanel Width="560">
+              <CheckBox x:Name="StartBox" Content="Start with Windows"/>
+              <CheckBox x:Name="MinimizeBox" Content="Keep running in the tray when the window is closed or minimized"/>
+              <CheckBox x:Name="TrayBox" Content="Show speed on the tray icon"/>
+              <CheckBox x:Name="SeparateBox" Content="Separate tray icons for download and upload"/>
+              <CheckBox x:Name="DarkBox" Content="Dark theme"/>
+              <CheckBox x:Name="NotifyBox" Content="Show notifications"/>
+              <CheckBox x:Name="ElevateBox" Content="Ask for administrator rights at start (per-app monitoring)"/>
+
+              <TextBlock Style="{StaticResource Label}" Text="Refresh interval" Margin="0,12,0,4"/>
+              <ComboBox x:Name="RefreshBox">
+                <ComboBoxItem Content="0.5 seconds" Tag="500"/>
+                <ComboBoxItem Content="1 second" Tag="1000"/>
+                <ComboBoxItem Content="2 seconds" Tag="2000"/>
+                <ComboBoxItem Content="5 seconds" Tag="5000"/>
+              </ComboBox>
+              <TextBlock Style="{StaticResource Label}" Text="Speed units" Margin="0,12,0,4"/>
+              <ComboBox x:Name="UnitBox"/>
+              <TextBlock Style="{StaticResource Label}" Text="Network adapter" Margin="0,12,0,4"/>
+              <ComboBox x:Name="AdapterBox" DisplayMemberPath="Value" SelectedValuePath="Key"/>
+              <TextBlock Style="{StaticResource Label}" Text="Ping host" Margin="0,12,0,4"/>
+              <TextBox x:Name="PingBox"/>
+
+              <TextBlock Text="Alerts (0 turns an alert off)" FontWeight="SemiBold" Margin="0,18,0,0"/>
+              <TextBlock Style="{StaticResource Label}" Text="Download speed above (MB/s)" Margin="0,8,0,4"/>
+              <TextBox x:Name="AlertDownBox"/>
+              <TextBlock Style="{StaticResource Label}" Text="Upload speed above (MB/s)" Margin="0,8,0,4"/>
+              <TextBox x:Name="AlertUpBox"/>
+              <TextBlock Style="{StaticResource Label}" Text="One application above (MB/s)" Margin="0,8,0,4"/>
+              <TextBox x:Name="AlertAppBox"/>
+              <TextBlock Style="{StaticResource Label}" Text="Data used in one day above (GB)" Margin="0,8,0,4"/>
+              <TextBox x:Name="AlertDailyBox"/>
+              <TextBlock Style="{StaticResource Label}" Text="Speed must stay high for (seconds)" Margin="0,8,0,4"/>
+              <TextBox x:Name="SustainBox"/>
+
+              <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                <Button Content="Save settings" Click="Save_Click"/>
+                <Button Content="Reset usage data" Margin="8,0,0,0" Click="Reset_Click"/>
+                <Button Content="Open log folder" Margin="8,0,0,0" Click="Logs_Click"/>
+              </StackPanel>
+              <TextBlock x:Name="SettingsResult" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource Muted}"/>
+              <TextBlock x:Name="PermissionText" TextWrapping="Wrap" Margin="0,10,0,0" Foreground="{DynamicResource Muted}"/>
+            </StackPanel>
+          </Border>
+        </ScrollViewer>
+      </Grid>
+    </DockPanel>
+  </Grid>
+</Window>
